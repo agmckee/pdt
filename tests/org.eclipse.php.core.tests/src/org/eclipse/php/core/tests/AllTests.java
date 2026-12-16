@@ -33,6 +33,8 @@ import org.eclipse.php.core.tests.dom_ast.matcher.ASTMatcherTests;
 import org.eclipse.php.core.tests.dom_ast.parser.DomParserTests;
 import org.eclipse.php.core.tests.dom_ast.rewrite.ASTRewriteTests;
 import org.eclipse.php.core.tests.errors.ErrorReportingTests;
+import org.eclipse.php.core.tests.errors.TypeHierarchyMemoTests;
+import org.eclipse.php.core.tests.errors.TypeLookupCacheTests;
 import org.eclipse.php.core.tests.filenetwork.FileNetworkTests;
 import org.eclipse.php.core.tests.includepath.IncludePathManagerTests;
 import org.eclipse.php.core.tests.markoccurrence.MarkOccurrenceTests;
@@ -53,7 +55,8 @@ import org.junit.runners.Suite;
 		// Model tests:
 		DomParserTests.class, CompilerParserTests.class, FindUseStatementByAliasTests.class,
 		FindUseStatementByNamespaceTests.class, GetUseStatementsByTests.class, TraitUseStatementVisitorTests.class,
-		TypeDeclarationVisitorTests.class, ErrorReportingTests.class, ASTRewriteTests.Suite.class,
+		TypeDeclarationVisitorTests.class, ErrorReportingTests.class, TypeHierarchyMemoTests.class, TypeLookupCacheTests.class,
+		ASTRewriteTests.Suite.class,
 		ASTMatcherTests.class, CommentMapperTests.class, StaticScalarExpressionsTests.class, CodeAssistScopeTests.class,
 		CodeAssistTests.class, SelectionEngineTests.class, ModelStructureTests.class, TypeInferenceTests.class,
 		FileNetworkTests.class, PHPDocParserTests.class, PHPDocAwareDeclarationTests.class,

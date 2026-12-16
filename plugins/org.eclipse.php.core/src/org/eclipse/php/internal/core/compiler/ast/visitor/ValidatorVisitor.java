@@ -57,6 +57,8 @@ import org.eclipse.php.internal.core.compiler.ast.parser.PHPProblemIdentifier;
 import org.eclipse.php.internal.core.language.PHPVariables;
 import org.eclipse.php.internal.core.model.PHPModelAccess;
 import org.eclipse.php.internal.core.typeinference.PHPModelUtils;
+import org.eclipse.php.internal.core.typeinference.TypeHierarchyMemo;
+import org.eclipse.php.internal.core.typeinference.TypeLookupCache;
 import org.eclipse.php.internal.core.typeinference.PHPSimpleTypes;
 import org.eclipse.php.internal.core.typeinference.evaluators.PHPEvaluationUtils;
 import org.eclipse.php.internal.core.util.text.PHPTextSequenceUtilities;
@@ -69,6 +71,16 @@ public class ValidatorVisitor extends PHPASTVisitor implements IValidatorVisitor
 	private static final String PAAMAYIM_NEKUDOTAIM = "::"; //$NON-NLS-1$
 	private static final String CALL = "()"; //$NON-NLS-1$
 	private static final String NAMESPACE_RESOLVER = "NAMESPACE_RESOLVER"; //$NON-NLS-1$
+	/**
+	 * Build context attribute holding the {@link TypeHierarchyMemo} shared by
+	 * all files of one build, if any.
+	 */
+	public static final String TYPE_HIERARCHY_MEMO = "TYPE_HIERARCHY_MEMO"; //$NON-NLS-1$
+	/**
+	 * Build context attribute holding the {@link TypeLookupCache} shared by all
+	 * files of one build of the file's project, if any.
+	 */
+	public static final String TYPE_LOOKUP_CACHE = "TYPE_LOOKUP_CACHE"; //$NON-NLS-1$
 	private static final List<String> TYPE_SKIP = new ArrayList<>();
 	private static final List<String> COMMENT_TYPE_SKIP = new ArrayList<>();
 
@@ -752,7 +764,8 @@ public class ValidatorVisitor extends PHPASTVisitor implements IValidatorVisitor
 		}
 		IType type = (IType) element;
 		if (type.getSuperClasses().length > 0 && !PHPFlags.isAbstract(type.getFlags())) {
-			IMethod[] methods = PHPModelUtils.getUnimplementedMethods(type, null);
+			IMethod[] methods = PHPModelUtils.getUnimplementedMethods(type, null,
+					(TypeHierarchyMemo) context.get(TYPE_HIERARCHY_MEMO), null);
 			for (IMethod method : methods) {
 				if (method.getParent().getElementName().equals(type.getElementName())) {
 					continue;
@@ -825,11 +838,18 @@ public class ValidatorVisitor extends PHPASTVisitor implements IValidatorVisitor
 			}
 			switch (elementType) {
 			case FullyQualifiedReference.T_TYPE:
-				IModelElement[] elements = PHPModelUtils.getTypes(name, sourceModule, type.start(), null);
-				if (elements.length == 0) {
-					elements = PHPModelUtils.getTraits(name, sourceModule, type.start(), null, null);
+				IModelElement[] elements = PHPModelAccess.NULL_TYPES;
+				TypeLookupCache lookupCache = (TypeLookupCache) context.get(TYPE_LOOKUP_CACHE);
+				Boolean exists = lookupCache != null ? lookupCache.typeOrTraitExists(name) : null;
+				if (exists != null) {
+					isFound = exists;
+				} else {
+					elements = PHPModelUtils.getTypes(name, sourceModule, type.start(), null);
+					if (elements.length == 0) {
+						elements = PHPModelUtils.getTraits(name, sourceModule, type.start(), null, null);
+					}
 				}
-				if (elements.length == 0 && info.isUseStatement()) {
+				if (!isFound && elements.length == 0 && info.isUseStatement()) {
 					elements = sourceModule.codeSelect(type.start(), type.end() - type.start());
 					if (elements.length == 0) {
 						IDLTKSearchScope scope = SearchEngine.createSearchScope(sourceModule.getScriptProject());
@@ -938,6 +958,13 @@ public class ValidatorVisitor extends PHPASTVisitor implements IValidatorVisitor
 	 * @return
 	 */
 	private IType[] getAllTypes(String typeName, ISourceModule sourceModule, int offset) {
+		TypeLookupCache lookupCache = (TypeLookupCache) context.get(TYPE_LOOKUP_CACHE);
+		if (lookupCache != null) {
+			IType[] types = lookupCache.typesAndTraits(typeName);
+			if (types != null) {
+				return types;
+			}
+		}
 		try {
 			List<IType> lists = new ArrayList<>();
 			IType[] types = PHPModelUtils.getTypes(typeName, sourceModule, offset, null);

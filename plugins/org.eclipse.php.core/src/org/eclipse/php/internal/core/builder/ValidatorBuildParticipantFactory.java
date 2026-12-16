@@ -18,12 +18,15 @@ import org.eclipse.core.runtime.IExecutableExtension;
 import org.eclipse.dltk.ast.declarations.ModuleDeclaration;
 import org.eclipse.dltk.core.IModelElement;
 import org.eclipse.dltk.core.IScriptProject;
+import org.eclipse.dltk.core.ISourceModule;
 import org.eclipse.dltk.core.builder.AbstractBuildParticipantType;
 import org.eclipse.dltk.core.builder.IBuildContext;
 import org.eclipse.dltk.core.builder.IBuildParticipant;
 import org.eclipse.dltk.internal.core.ModelManager;
 import org.eclipse.php.internal.core.PHPCorePlugin;
 import org.eclipse.php.internal.core.compiler.ast.visitor.ValidatorVisitor;
+import org.eclipse.php.internal.core.typeinference.TypeHierarchyMemo;
+import org.eclipse.php.internal.core.typeinference.TypeLookupCache;
 
 public class ValidatorBuildParticipantFactory extends AbstractBuildParticipantType implements IExecutableExtension {
 
@@ -32,7 +35,7 @@ public class ValidatorBuildParticipantFactory extends AbstractBuildParticipantTy
 	@Override
 	public IBuildParticipant createBuildParticipant(IScriptProject project) throws CoreException {
 		if (natureId != null) {
-			return new ValidatorBuildParticipant();
+			return new ValidatorBuildParticipant(project);
 		}
 		return null;
 	}
@@ -45,6 +48,19 @@ public class ValidatorBuildParticipantFactory extends AbstractBuildParticipantTy
 
 	private static class ValidatorBuildParticipant implements IBuildParticipant {
 
+		/**
+		 * Participants are created for each build (or reconcile) and shared by
+		 * its worker threads, so this lives exactly as long as one build.
+		 */
+		private final TypeHierarchyMemo hierarchyMemo = new TypeHierarchyMemo();
+		private final IScriptProject project;
+		private final TypeLookupCache lookupCache;
+
+		ValidatorBuildParticipant(IScriptProject project) {
+			this.project = project;
+			lookupCache = new TypeLookupCache(project);
+		}
+
 		@Override
 		public void build(IBuildContext context) throws CoreException {
 			if (!isValidatorEnabled(context)) {
@@ -52,6 +68,11 @@ public class ValidatorBuildParticipantFactory extends AbstractBuildParticipantTy
 			}
 			try {
 				ModelManager.getModelManager().getIndexManager().waitUntilReady();
+				context.set(ValidatorVisitor.TYPE_HIERARCHY_MEMO, hierarchyMemo);
+				ISourceModule module = context.getSourceModule();
+				if (module != null && project.equals(module.getScriptProject())) {
+					context.set(ValidatorVisitor.TYPE_LOOKUP_CACHE, lookupCache);
+				}
 				ModuleDeclaration moduleDeclaration = getModuleDeclaration(context);
 				if (moduleDeclaration != null) {
 					moduleDeclaration.traverse(new ValidatorVisitor(context));

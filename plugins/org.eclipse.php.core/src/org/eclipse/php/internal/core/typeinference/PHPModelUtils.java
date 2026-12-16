@@ -2104,16 +2104,38 @@ public class PHPModelUtils {
 	 * @return unimplemented methods
 	 * @throws ModelException
 	 */
-	@SuppressWarnings("null")
 	@NonNull
 	public static IMethod[] getUnimplementedMethods(IType type, IModelAccessCache cache, IProgressMonitor monitor)
 			throws ModelException {
+		return getUnimplementedMethods(type, cache, null, monitor);
+	}
+
+	/**
+	 * Returns methods that must be overridden in first non-abstract class in
+	 * hierarchy.
+	 * 
+	 * @param type
+	 *            Type to start the search from
+	 * @param cache
+	 *            Temporary model cache instance
+	 * @param memo
+	 *            Facts about supertypes shared by the checks of one build, or
+	 *            <code>null</code>
+	 * @param monitor
+	 *            Progress monitor
+	 * @return unimplemented methods
+	 * @throws ModelException
+	 */
+	@SuppressWarnings("null")
+	@NonNull
+	public static IMethod[] getUnimplementedMethods(IType type, IModelAccessCache cache, TypeHierarchyMemo memo,
+			IProgressMonitor monitor) throws ModelException {
 
 		HashMap<String, IMethod> abstractMethods = new HashMap<>();
 		HashSet<String> nonAbstractMethods = new HashSet<>();
 
 		internalGetUnimplementedMethods(type, nonAbstractMethods, abstractMethods, new HashSet<String>(), cache,
-				monitor, true);
+				memo, false, monitor, true);
 
 		for (String methodName : nonAbstractMethods) {
 			Iterator<Map.Entry<String, IMethod>> iterator = abstractMethods.entrySet().iterator();
@@ -2129,17 +2151,27 @@ public class PHPModelUtils {
 		return unimplementedMethods.toArray(new IMethod[unimplementedMethods.size()]);
 	}
 
+	/**
+	 * @param isSupertype
+	 *            whether <code>type</code> is a supertype of the type the
+	 *            search started from; only supertypes go through the memo, as
+	 *            they are the ones shared between searches
+	 */
 	private static void internalGetUnimplementedMethods(IType type, HashSet<String> nonAbstractMethods,
 			HashMap<String, IMethod> abstractMethods, Set<String> processedTypes, IModelAccessCache cache,
-			IProgressMonitor monitor, boolean checkConstructor) throws ModelException {
+			TypeHierarchyMemo memo, boolean isSupertype, IProgressMonitor monitor, boolean checkConstructor)
+			throws ModelException {
 
-		int typeFlags = type.getFlags();
-		IMethod[] methods = getTypeMethod(type, "", false); //$NON-NLS-1$
-		for (IMethod method : methods) {
-			String methodName = method.getElementName();
-			int methodFlags = method.getFlags();
+		TypeHierarchyMemo.TypeFacts facts = memo != null && isSupertype ? memo.facts(type)
+				: TypeHierarchyMemo.computeFacts(type);
+		int typeFlags = facts.flags;
+		IMethod[] methods = facts.methods;
+		for (int m = 0; m < methods.length; m++) {
+			IMethod method = methods[m];
+			String methodName = facts.methodNames[m];
+			int methodFlags = facts.methodFlags[m];
 			boolean isAbstract = PHPFlags.isAbstract(methodFlags);
-			if (/* !PHPFlags.isInterface(typeFlags)&& */isConstructor(method)) {
+			if (/* !PHPFlags.isInterface(typeFlags)&& */facts.constructors[m]) {
 				if (checkConstructor) {
 					checkConstructor = false;
 				} else {
@@ -2156,10 +2188,10 @@ public class PHPModelUtils {
 			}
 		}
 
-		String[] superClasses = type.getSuperClasses();
+		String[] superClasses = facts.superClasses;
 		if (superClasses != null) {
 			for (String superClass : superClasses) {
-				if (PHPFlags.isEnum(type.getFlags())
+				if (PHPFlags.isEnum(typeFlags)
 						&& (superClass.equals("BackedEnum") || superClass.equals("UnitEnum"))) { //$NON-NLS-1$ //$NON-NLS-2$
 					continue;
 				}
@@ -2167,37 +2199,47 @@ public class PHPModelUtils {
 					continue;
 				}
 
-				Collection<IType> types = null;
-				if (cache == null) {
-					IDLTKSearchScope scope = SearchEngine.createSearchScope(type.getScriptProject());
-					IType[] superTypes = PHPModelAccess.getDefault().findTypes(superClass, MatchRule.EXACT, 0,
-							Modifiers.AccNameSpace, scope, null);
-
-					List<IType> list = new ArrayList<>();
-					for (IType superType : superTypes) {
-						if (superClass.equalsIgnoreCase(PHPModelUtils.getFullName(superType))) {
-							list.add(superType);
-						}
-					}
-
-					types = fileNetworkFilter(type.getSourceModule(), list, null, monitor);
+				Collection<IType> types;
+				if (memo != null) {
+					types = memo.supertypes(type, superClass,
+							() -> resolveSupertypes(type, superClass, cache, monitor));
 				} else {
-					String namespaceName = null;
-					int i = superClass.lastIndexOf(NamespaceReference.NAMESPACE_SEPARATOR);
-					if (i != -1) {
-						namespaceName = superClass.substring(0, i);
-						superClass = superClass.substring(i + 1);
-					}
-					types = cache.getClassesOrInterfaces(type.getSourceModule(), superClass, namespaceName, monitor);
+					types = resolveSupertypes(type, superClass, cache, monitor);
 				}
 				if (types != null) {
 					for (IType superType : types) {
 						internalGetUnimplementedMethods(superType, nonAbstractMethods, abstractMethods, processedTypes,
-								cache, monitor, checkConstructor);
+								cache, memo, true, monitor, checkConstructor);
 					}
 				}
 			}
 		}
+	}
+
+	private static Collection<IType> resolveSupertypes(IType type, String superClass, IModelAccessCache cache,
+			IProgressMonitor monitor) throws ModelException {
+		if (cache == null) {
+			IDLTKSearchScope scope = SearchEngine.createSearchScope(type.getScriptProject());
+			IType[] superTypes = PHPModelAccess.getDefault().findTypes(superClass, MatchRule.EXACT, 0,
+					Modifiers.AccNameSpace, scope, null);
+
+			List<IType> list = new ArrayList<>();
+			for (IType superType : superTypes) {
+				if (superClass.equalsIgnoreCase(PHPModelUtils.getFullName(superType))) {
+					list.add(superType);
+				}
+			}
+
+			return fileNetworkFilter(type.getSourceModule(), list, null, monitor);
+		}
+		String namespaceName = null;
+		String typeName = superClass;
+		int i = superClass.lastIndexOf(NamespaceReference.NAMESPACE_SEPARATOR);
+		if (i != -1) {
+			namespaceName = superClass.substring(0, i);
+			typeName = superClass.substring(i + 1);
+		}
+		return cache.getClassesOrInterfaces(type.getSourceModule(), typeName, namespaceName, monitor);
 	}
 
 	public static boolean isConstructor(IMethod method) {
