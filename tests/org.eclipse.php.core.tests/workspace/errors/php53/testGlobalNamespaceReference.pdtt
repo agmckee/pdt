@@ -1,0 +1,16 @@
+--TEST--
+Test that global names of constants and functions don't report their namespace
+--FILE--
+<?php
+namespace globalns\ns1;
+
+class Foo {
+    function bar($s) {
+        return \strlen($s) + \count(array()) + \PHP_INT_MAX + \T_STRING;
+    }
+}
+
+missingns\baz();
+echo \missingns\QUX;
+--EXPECT--
+[line=11, start=170, end=180] \missingns cannot be resolved to a type

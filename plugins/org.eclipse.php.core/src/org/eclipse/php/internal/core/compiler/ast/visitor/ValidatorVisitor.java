@@ -337,6 +337,13 @@ public class ValidatorVisitor extends PHPASTVisitor implements IValidatorVisitor
 	}
 
 	private boolean visit(TypeReference node, ProblemSeverity severity, boolean isInDoc) throws Exception {
+		if (isGlobalNamespace(node)) {
+			// the leading separator of a name such as \strlen() or \T_STRING:
+			// the global namespace always exists, and looking it up as a type
+			// is a search with an empty name, which matches every global type
+			super.visit(node);
+			return true;
+		}
 		boolean skip = false;
 		if (isInDoc) {
 			skip = PHPSimpleTypes.isSimpleType(node.getName());
@@ -366,6 +373,11 @@ public class ValidatorVisitor extends PHPASTVisitor implements IValidatorVisitor
 		}
 		super.visit(node);
 		return false;
+	}
+
+	private static boolean isGlobalNamespace(TypeReference node) {
+		return node instanceof NamespaceReference && ((NamespaceReference) node).isGlobal()
+				&& NamespaceReference.NAMESPACE_DELIMITER.equals(node.getName());
 	}
 
 	@Override
