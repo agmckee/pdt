@@ -1552,7 +1552,7 @@ public class PHPModelUtils {
 	public static IField[] getTypeField(IType type, String prefix, boolean exactName) throws ModelException {
 
 		List<IField> result = new LinkedList<>();
-		if (type.exists()) {
+		if (exists(type)) {
 			Set<String> nameSet = new HashSet<>();
 			IField[] fields = type.getFields();
 			for (IField field : fields) {
@@ -1792,6 +1792,23 @@ public class PHPModelUtils {
 	}
 
 	/**
+	 * Whether the type exists, asking the model a second time before answering
+	 * "no".
+	 * <p>
+	 * DLTK's <code>getElementInfo()</code> first looks the type up in the model
+	 * cache and, if it isn't there, opens the type's file, unless the file is
+	 * open already. If another thread opens the file in between, nothing is
+	 * opened, the type isn't found, and it is reported as not present, although
+	 * by then it is in the cache. In a parallel build of a large workspace this
+	 * happens dozens of times, and types looked as if they had no members. The
+	 * second question finds the type in the cache.
+	 * </p>
+	 */
+	private static boolean exists(IType type) {
+		return type.exists() || type.exists();
+	}
+
+	/**
 	 * Returns the type method element by name
 	 * 
 	 * @param type
@@ -1807,7 +1824,7 @@ public class PHPModelUtils {
 	public static IMethod[] getTypeMethod(IType type, String prefix, boolean exactName) throws ModelException {
 
 		List<IMethod> result = new LinkedList<>();
-		if (type.exists()) {
+		if (exists(type)) {
 			Set<String> nameSet = new HashSet<>();
 			IMethod[] methods = type.getMethods();
 			for (IMethod method : methods) {
